@@ -9,7 +9,7 @@ androidx-activityCompose = "1.9.3"
 androidx-core-ktx = "1.13.1"
 androidx-lifecycle = "2.8.7"
 kotlinx-coroutines = "1.9.0"
-zxing-core = "3.5.3"
+zxing-core = "3.5.4"
 zxing-android-embedded = "4.3.0"
 json = "20240303"
 
