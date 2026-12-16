@@ -1,0 +1,58 @@
+# FileShare
+
+A simple app to send files between phones and computers on the same Wi-Fi. Any size: a 5 GB movie works the same as a photo.
+
+## Features
+
+- Send any files with **Share → FileShare** from any app, or with **Choose files** in the app. Then tap a nearby device.
+- The other device gets an **Accept / Decline** prompt with the file names and total size. Received files are saved to **Download/FileShare**, including folders a sender shares.
+- Large files are streamed straight from storage to the network, so memory use stays the same for any file size. On a good 5 GHz Wi-Fi network a 5 GB file takes a few minutes.
+- Progress, speed and time left are shown in the app and in the notification. Transfers keep going with the screen off or in another app; the transfer can be cancelled from either side.
+- Devices are found automatically. When a network blocks that (common with mesh, guest and some office Wi-Fi), the app also asks every address on the network directly. Tap **Search again** to repeat.
+- **Pair with QR code**: one phone shows a code, the other scans it and connects directly, even when automatic discovery doesn't work.
+- Rename this device (the name others see) from the menu.
+
+## Works with iPhone, Mac, Windows and Linux
+
+FileShare speaks the open [LocalSend protocol](https://github.com/localsend/protocol) (v2). Install the free [LocalSend](https://localsend.org) app on the iPhone, iPad or computer, and the two appear to each other under **Nearby devices**, in both directions, like AirDrop. If the iPhone doesn't see this phone, enter the address shown in FileShare's QR code screen in LocalSend.
+
+Real AirDrop isn't possible: it needs Apple's own Wi-Fi link (AWDL), which Android phones don't have.
+
+## Privacy and security
+
+No ads, no analytics, no tracking and no logging. The app never contacts any server; it only talks to devices on your local network.
+
+- Every connection is encrypted (HTTPS). Each device has its own key and self-signed certificate, made on first start and kept only in the app's private storage. Devices are identified by the certificate's SHA-256 fingerprint, checked before any file data is sent, so another device can't pretend to be one you picked. Both sides present their certificates, as in LocalSend.
+- Nothing is received without your **Accept**. Offers are only shown while the app is open; otherwise they are declined.
+- File names from senders are cleaned so files can't be written outside Download/FileShare.
+- The device is only visible while the app is open or a transfer is running. The notification shows when it is.
+- Android backup and device-to-device transfer are turned off, so the device key never leaves the phone.
+- Only `content://` links are accepted from other apps, never direct file paths.
+
+Permissions: network access, Wi-Fi state and multicast (to find devices), notifications and a foreground service (to keep transfers running), camera (only for scanning a pairing QR code) and, on Android 9 and older, storage (to save into Download).
+
+## Limitations
+
+- Both devices must be on the same Wi-Fi network (or one connected to the other's hotspot). Bluetooth isn't used: it would take hours for a large file.
+- An interrupted transfer starts that file again; the LocalSend protocol has no resume.
+- Only one incoming transfer at a time.
+- A LocalSend receiver that requires a PIN can't receive from FileShare yet; turn the PIN off in its settings.
+- Sending a folder from the app isn't possible yet; folders sent from LocalSend are received with their structure.
+- Some Wi-Fi networks isolate devices from each other (guest networks, "AP isolation"). Then nothing can connect; use a phone's hotspot instead.
+
+## Download / build
+
+The app is built by GitHub Actions ([`.github/workflows/android.yml`](.github/workflows/android.yml)) on every push to `main`, or manually from the **Actions** tab (**Android Build** → **Run workflow**).
+Only a signed release build is made: minified, without logging, and not debuggable. No debug or unsigned APK is ever built; the build fails if the key is missing.
+It is signed with the FileShare release key, stored only as GitHub Actions secrets (`FILESHARE_KEYSTORE_BASE64`, `FILESHARE_KEYSTORE_PASSWORD`, `FILESHARE_KEY_ALIAS`), so every new build installs as an update.
+Download the newest signed APK from [FileShare.apk](https://github.com/jayveerraj/FileShare/releases/latest/download/FileShare.apk).
+
+## Credits
+
+- [LocalSend](https://github.com/localsend/localsend) by Tien Do Nam and contributors, for the open [LocalSend protocol](https://github.com/localsend/protocol), which FileShare implements so it works with LocalSend on every platform. No LocalSend code is copied; the protocol was implemented from its documentation.
+- [ZXing](https://github.com/zxing/zxing) (Apache-2.0) for making QR codes, and [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) by JourneyApps (Apache-2.0) for scanning them.
+- [Material icons](https://github.com/google/material-design-icons) by Google (Apache-2.0) for the app and device icons.
+
+## License
+
+GPL-3.0, see [LICENSE](LICENSE).

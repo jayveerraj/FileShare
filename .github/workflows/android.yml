@@ -1,0 +1,86 @@
+name: Android Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Clone repository
+      uses: actions/checkout@v4
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: "17"
+        distribution: "temurin"
+        cache: gradle
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
+    - name: Run unit tests
+      run: ./gradlew :app:testReleaseUnitTest
+
+    # Only a signed release build is made: minified, without logging, and never debuggable.
+    # The key only exists as GitHub Actions secrets, never in the repository.
+    - name: Build signed release APK
+      env:
+        FILESHARE_KEYSTORE_BASE64: ${{ secrets.FILESHARE_KEYSTORE_BASE64 }}
+        FILESHARE_KEYSTORE_PASSWORD: ${{ secrets.FILESHARE_KEYSTORE_PASSWORD }}
+        FILESHARE_KEY_ALIAS: ${{ secrets.FILESHARE_KEY_ALIAS }}
+      run: |
+        if [ -z "$FILESHARE_KEYSTORE_BASE64" ] || [ -z "$FILESHARE_KEYSTORE_PASSWORD" ] || [ -z "$FILESHARE_KEY_ALIAS" ]; then
+          echo "::error::The FILESHARE_* signing secrets are missing, so no APK is built."
+          exit 1
+        fi
+        export FILESHARE_KEYSTORE_FILE="$RUNNER_TEMP/fileshare-release.p12"
+        trap 'rm -f "$FILESHARE_KEYSTORE_FILE"' EXIT
+        echo "$FILESHARE_KEYSTORE_BASE64" | base64 --decode > "$FILESHARE_KEYSTORE_FILE"
+        ./gradlew :app:assembleRelease
+    - name: Check APK signature
+      run: |
+        APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+        "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+    - name: Upload release APK artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: FileShare-release
+        path: ./app/build/outputs/apk/release/app-release.apk
+        if-no-files-found: error
+
+  # Keeps one rolling release with the newest signed APK, so it can always be downloaded from
+  # https://github.com/jayveerraj/FileShare/releases/latest/download/FileShare.apk
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-latest-build
+
+    steps:
+    - name: Download release APK artifact
+      uses: actions/download-artifact@v4
+      with:
+        name: FileShare-release
+    - name: Check APK signature
+      run: |
+        APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+        "$APKSIGNER" verify app-release.apk
+        mv app-release.apk FileShare.apk
+    - name: Update the latest-build release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        NOTES="Signed release APK built from $GITHUB_SHA by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        if gh release view latest-build > /dev/null 2>&1; then
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest-build" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          gh release upload latest-build FileShare.apk --clobber
+          gh release edit latest-build --title "Latest signed build" --notes "$NOTES" --latest
+        else
+          gh release create latest-build FileShare.apk --target "$GITHUB_SHA" --title "Latest signed build" --notes "$NOTES" --latest
+        fi
