@@ -29,13 +29,34 @@ class HttpRequest(
     val clientFingerprint: String?,
 )
 
-class HttpResponse(val status: Int, val body: ByteArray = ByteArray(0), val contentType: String? = null) {
+class HttpResponse(
+    val status: Int,
+    val body: ByteArray = ByteArray(0),
+    val contentType: String? = null,
+    val headers: Map<String, String> = emptyMap(),
+    /** For large bodies: the length, and a writer that streams exactly that many bytes. */
+    val streamLength: Long = -1,
+    val writer: ((java.io.OutputStream) -> Unit)? = null,
+) {
+    val contentLength: Long get() = if (writer != null) streamLength else body.size.toLong()
+
     companion object {
         fun json(json: org.json.JSONObject, status: Int = 200) =
             HttpResponse(status, json.toString().toByteArray(Charsets.UTF_8), "application/json")
 
         fun text(status: Int, message: String) =
             HttpResponse(status, message.toByteArray(Charsets.UTF_8), "text/plain; charset=utf-8")
+
+        fun html(status: Int, page: String) =
+            HttpResponse(status, page.toByteArray(Charsets.UTF_8), "text/html; charset=utf-8", SECURITY_HEADERS)
+
+        /** The web page is self-contained: nothing may be loaded from elsewhere, and it can't be framed. */
+        private val SECURITY_HEADERS = mapOf(
+            "Content-Security-Policy" to "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'; frame-ancestors 'none'",
+            "X-Content-Type-Options" to "nosniff",
+            "Referrer-Policy" to "no-referrer",
+            "Cache-Control" to "no-store",
+        )
     }
 }
 
@@ -196,7 +217,7 @@ class HttpServer(
                 val keepAlive = body.isFinished &&
                     !headers["connection"].equals("close", ignoreCase = true) &&
                     requestLine[2].uppercase() == "HTTP/1.1"
-                write(output, response, keepAlive)
+                write(output, response, keepAlive, headOnly = request.method == "HEAD")
                 if (!keepAlive) return
             }
         } catch (e: Exception) {
@@ -207,15 +228,22 @@ class HttpServer(
         }
     }
 
-    private fun write(output: BufferedOutputStream, response: HttpResponse, keepAlive: Boolean) {
+    private fun write(output: BufferedOutputStream, response: HttpResponse, keepAlive: Boolean, headOnly: Boolean = false) {
         val head = StringBuilder()
             .append("HTTP/1.1 ").append(response.status).append(' ').append(reason(response.status)).append("\r\n")
-            .append("Content-Length: ").append(response.body.size).append("\r\n")
+            .append("Content-Length: ").append(response.contentLength).append("\r\n")
             .append("Connection: ").append(if (keepAlive) "keep-alive" else "close").append("\r\n")
         response.contentType?.let { head.append("Content-Type: ").append(it).append("\r\n") }
+        for ((name, value) in response.headers) {
+            // Header values come from this app, but never let one break the response apart.
+            head.append(name).append(": ").append(value.replace(Regex("[\r\n]"), " ")).append("\r\n")
+        }
         head.append("\r\n")
-        output.write(head.toString().toByteArray(Charsets.US_ASCII))
-        output.write(response.body)
+        output.write(head.toString().toByteArray(Charsets.UTF_8))
+        if (!headOnly) {
+            val writer = response.writer
+            if (writer != null) writer(output) else output.write(response.body)
+        }
         output.flush()
     }
 
@@ -268,11 +296,13 @@ class HttpServer(
         private fun reason(status: Int) = when (status) {
             200 -> "OK"
             204 -> "No Content"
+            206 -> "Partial Content"
             400 -> "Bad Request"
             401 -> "Unauthorized"
             403 -> "Forbidden"
             404 -> "Not Found"
             409 -> "Conflict"
+            416 -> "Range Not Satisfiable"
             422 -> "Unprocessable Entity"
             429 -> "Too Many Requests"
             else -> "Error"

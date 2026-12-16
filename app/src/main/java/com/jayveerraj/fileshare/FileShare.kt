@@ -46,7 +46,10 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.util.UUID
 
-data class OutgoingFile(val uri: Uri, val name: String, val size: Long, val mimeType: String)
+data class OutgoingFile(val uri: Uri, val name: String, val size: Long, val mimeType: String, val id: String = UUID.randomUUID().toString())
+
+/** The browser link is on. [servedBytes] counts what browsers downloaded. */
+data class WebStatus(val url: String, val servedBytes: Long = 0)
 
 data class Transfer(
     val sending: Boolean,
@@ -89,9 +92,17 @@ object FileShare {
     val outgoing = MutableStateFlow<List<OutgoingFile>>(emptyList())
     val alias = MutableStateFlow("")
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val web = MutableStateFlow<WebStatus?>(null)
+    val hotspot = MutableStateFlow<HotspotStatus?>(null)
 
     /** True while the app's screen is open. The service only keeps running while this is true or a transfer runs. */
     val uiVisible = MutableStateFlow(false)
+
+    private var browserLink: BrowserLink? = null
+    private var browserFilesJob: Job? = null
+    private var hotspotControl: Any? = null
+    @Volatile private var hotspotIp: String? = null
+    @Volatile private var addressesBeforeHotspot: Set<String> = emptySet()
 
     private var identity: Identity? = null
     private var client: LocalSendClient? = null
@@ -148,6 +159,8 @@ object FileShare {
     fun stop() {
         startJob?.cancel()
         startJob = null
+        stopBrowserLink()
+        stopHotspot()
         networkCallbacks.forEach { runCatching { connectivity().unregisterNetworkCallback(it) } }
         networkCallbacks.clear()
         discovery?.shutdown()
@@ -200,6 +213,94 @@ object FileShare {
 
     private fun addDevice(device: Device) {
         devices.update { list -> (list.filterNot { it.key == device.key } + device).sortedBy { it.info.alias.lowercase() } }
+    }
+
+    // ---- Browser link ----
+
+    fun startBrowserLink() {
+        if (browserLink != null) return
+        val receiverServer = localSend ?: run {
+            messages.tryEmit(app.getString(R.string.error_start))
+            return
+        }
+        scope.launch {
+            val link = BrowserLink(app, receiverServer, { alias.value }, { outgoing.value }) { bytes ->
+                web.update { it?.copy(servedBytes = it.servedBytes + bytes) }
+            }
+            try {
+                link.start()
+            } catch (e: Exception) {
+                messages.tryEmit(app.getString(R.string.error_browser_link))
+                return@launch
+            }
+            synchronized(this@FileShare) {
+                if (browserLink != null) {
+                    link.stop()
+                    return@launch
+                }
+                browserLink = link
+            }
+            // Files added while the link is on are opened right away, like the first ones.
+            browserFilesJob = scope.launch { outgoing.collect { link.syncFiles(it) } }
+            web.value = WebStatus(link.url(linkAddress() ?: "0.0.0.0"))
+        }
+    }
+
+    fun stopBrowserLink() {
+        val link = synchronized(this) { browserLink.also { browserLink = null } } ?: return
+        browserFilesJob?.cancel()
+        browserFilesJob = null
+        link.stop()
+        web.value = null
+    }
+
+    /** The hotspot's address when it is on, as the other devices are on that network. */
+    private fun linkAddress(): String? = hotspotIp ?: status.value.ips.firstOrNull()
+
+    private fun updateLinkUrl() {
+        val link = browserLink ?: return
+        val ip = linkAddress() ?: return
+        web.update { it?.copy(url = link.url(ip)) }
+    }
+
+    // ---- Hotspot ----
+
+    /** The activity has checked permissions and, on Android 12 and older, that Location is on. */
+    fun startHotspot() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            messages.tryEmit(app.getString(R.string.error_hotspot_version))
+            return
+        }
+        val control = (hotspotControl as? Hotspot) ?: Hotspot(app, ::hotspotChanged) { reason ->
+            // 3 and 4: ERROR_INCOMPATIBLE_MODE and ERROR_TETHERING_DISALLOWED, i.e. the normal hotspot is on.
+            messages.tryEmit(app.getString(if (reason == 3 || reason == 4) R.string.error_hotspot_tethering else R.string.error_hotspot))
+        }.also { hotspotControl = it }
+        addressesBeforeHotspot = Network.localAddresses().map { it.ip }.toSet()
+        control.start()
+    }
+
+    fun stopHotspot() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) (hotspotControl as? Hotspot)?.stop()
+    }
+
+    private fun hotspotChanged(value: HotspotStatus?) {
+        val before = addressesBeforeHotspot
+        hotspot.value = value
+        if (value == null) hotspotIp = null
+        scope.launch {
+            if (value != null) {
+                // The hotspot's interface comes up shortly after it starts.
+                repeat(20) {
+                    if (hotspotIp != null) return@repeat
+                    delay(500)
+                    hotspotIp = Network.localAddresses().map { it.ip }.firstOrNull { it !in before }
+                }
+            }
+            updateAddresses()
+            updateLinkUrl()
+            discovery?.restart()
+            discovery?.announce()
+        }
     }
 
     // ---- Sending ----
@@ -470,6 +571,7 @@ object FileShare {
     private fun updateAddresses() {
         val vpn = vpnActive()
         status.update { if (it.running) it.copy(ips = Network.localAddresses().map { a -> a.ip }, vpn = vpn) else it }
+        updateLinkUrl()
     }
 
     private fun vpnActive(): Boolean = runCatching {

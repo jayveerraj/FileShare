@@ -33,3 +33,19 @@ data class PairingCode(val ips: List<String>, val port: Int, val fingerprint: St
         }
     }
 }
+
+/** The standard Wi-Fi QR code, which the iPhone and Android cameras offer to join. */
+object WifiQr {
+    fun encode(ssid: String, password: String?): String {
+        val security = if (password.isNullOrEmpty()) "nopass" else "WPA"
+        val pass = if (password.isNullOrEmpty()) "" else "P:${escape(password)};"
+        return "WIFI:T:$security;S:${escape(ssid)};$pass;"
+    }
+
+    private fun escape(value: String) = buildString {
+        for (c in value) {
+            if (c in "\\;,:\"") append('\\')
+            append(c)
+        }
+    }
+}

@@ -77,4 +77,30 @@
         <item quantity="other">%1$d files couldn\'t be received.</item>
     </plurals>
     <string name="error_no_space">%1$s wanted to send %2$s, but only %3$s is free on this phone.</string>
+    <string name="other_ways">No app or no shared Wi-Fi?</string>
+    <string name="browser_explain">Browser link: any phone or computer on the same Wi-Fi opens a web page to download the files above, or to send files to this phone. Nothing to install.</string>
+    <string name="browser_link">Browser link</string>
+    <string name="browser_on">Browser link is on</string>
+    <string name="browser_served">%1$s downloaded by browsers</string>
+    <string name="browser_qr_explain">Scan this with the other device\'s camera, or type the address in its browser. It must be on the same Wi-Fi, or on this phone\'s hotspot.</string>
+    <string name="show_qr">Show QR code</string>
+    <string name="stop">Stop</string>
+    <string name="hotspot_explain">Hotspot: this phone makes its own Wi-Fi network for the other device to join. Use it when there is no shared Wi-Fi.</string>
+    <string name="start_hotspot">Start hotspot</string>
+    <string name="hotspot_on">Hotspot \"%1$s\" is on</string>
+    <string name="hotspot_title">Join this phone\'s Wi-Fi</string>
+    <string name="hotspot_qr_explain">Scan this with the other device\'s camera to join, or enter the name and password in its Wi-Fi settings.</string>
+    <string name="hotspot_name">Network: %1$s</string>
+    <string name="hotspot_password">Password: %1$s</string>
+    <string name="hotspot_then">Then open FileShare or LocalSend on it, or use Browser link. The network has no internet.</string>
+    <string name="hotspot_permission">FileShare needs this permission to start a hotspot.</string>
+    <string name="hotspot_location">Android needs Location turned on to start a hotspot on this phone.</string>
+    <string name="error_hotspot_version">A hotspot needs Android 8 or newer. Start the phone\'s own hotspot in Settings instead.</string>
+    <string name="error_hotspot_tethering">Turn off the phone\'s own hotspot first, then try again.</string>
+    <string name="error_hotspot">The hotspot couldn\'t start. Turn Wi-Fi on and try again, or start the phone\'s own hotspot in Settings.</string>
+    <string name="error_browser_link">The browser link couldn\'t start. Restart the app and try again.</string>
+    <string name="notification_sharing">Sharing is on</string>
+    <string name="notification_hotspot">Hotspot %1$s</string>
+    <string name="notification_browser">Browser link</string>
+    <string name="stop_sharing">Stop sharing</string>
 </resources>

@@ -10,11 +10,15 @@ A simple app to send files between phones and computers on the same Wi-Fi. Any s
 - Progress, speed and time left are shown in the app and in the notification. Transfers keep going with the screen off or in another app; the transfer can be cancelled from either side.
 - Devices are found automatically. When a network blocks that (common with mesh, guest and some office Wi-Fi), the app also asks every address on the network directly. Tap **Search again** to repeat.
 - **Pair with QR code**: one phone shows a code, the other scans it and connects directly, even when automatic discovery doesn't work.
+- **Browser link**, for a phone or computer without any app: it scans a QR code (or types the address) and gets a simple web page to download the chosen files or send files to this phone. Downloads can be resumed by the browser if the Wi-Fi drops; uploads still need **Accept** on this phone.
+- **Hotspot**, for when there is no shared Wi-Fi: this phone makes its own Wi-Fi network and shows a QR code that the iPhone or Android camera joins in one tap. Then use FileShare, LocalSend or the browser link over it.
 - Rename this device (the name others see) from the menu.
 
 ## Works with iPhone, Mac, Windows and Linux
 
 FileShare speaks the open [LocalSend protocol](https://github.com/localsend/protocol) (v2). Install the free [LocalSend](https://localsend.org) app on the iPhone, iPad or computer, and the two appear to each other under **Nearby devices**, in both directions, like AirDrop. If the iPhone doesn't see this phone, enter the address shown in FileShare's QR code screen in LocalSend.
+
+Without LocalSend, use **Browser link**: Safari or any browser can download from this phone and send to it.
 
 Real AirDrop isn't possible: it needs Apple's own Wi-Fi link (AWDL), which Android phones don't have.
 
@@ -23,17 +27,20 @@ Real AirDrop isn't possible: it needs Apple's own Wi-Fi link (AWDL), which Andro
 No ads, no analytics, no tracking and no logging. The app never contacts any server; it only talks to devices on your local network.
 
 - Every connection is encrypted (HTTPS). Each device has its own key and self-signed certificate, made on first start and kept only in the app's private storage. Devices are identified by the certificate's SHA-256 fingerprint, checked before any file data is sent, so another device can't pretend to be one you picked. Both sides present their certificates, as in LocalSend.
+- The browser link is the exception: browsers refuse self-signed certificates, so it uses plain HTTP, like LocalSend's web share. Its address contains a random key that changes every time it is turned on, every request must carry it, and it only runs until you tap **Stop**. Uploads need **Accept**, and the page loads nothing from the internet.
 - Nothing is received without your **Accept**. Offers are only shown while the app is open; otherwise they are declined.
 - File names from senders are cleaned so files can't be written outside Download/FileShare.
-- The device is only visible while the app is open or a transfer is running. The notification shows when it is.
+- The device is only visible while the app is open, a transfer is running, or the browser link or hotspot is on. The notification shows when it is, with **Stop sharing**.
 - Android backup and device-to-device transfer are turned off, so the device key never leaves the phone.
 - Only `content://` links are accepted from other apps, never direct file paths.
 
-Permissions: network access, Wi-Fi state and multicast (to find devices), notifications and a foreground service (to keep transfers running), camera (only for scanning a pairing QR code) and, on Android 9 and older, storage (to save into Download).
+Permissions: network access, Wi-Fi state and multicast (to find devices), notifications and a foreground service (to keep transfers running), camera (only for scanning a pairing QR code), nearby Wi-Fi devices (Android 13+) or location (Android 8–12, which ties hotspots to it; never used for location) only when you start a hotspot, and, on Android 9 and older, storage (to save into Download).
 
 ## Limitations
 
-- Both devices must be on the same Wi-Fi network (or one connected to the other's hotspot). Bluetooth isn't used: it would take hours for a large file.
+- Both devices must be on the same Wi-Fi network, or one on the other's hotspot. Bluetooth isn't used: it would take hours for a large file.
+- The hotspot needs Android 8 or newer, has no internet, and some phones drop their own Wi-Fi connection while it is on. If the phone's normal hotspot is already on, use that network instead.
+- In a browser, uploads to this phone and downloads use plain HTTP (see above), and a page can't send whole folders.
 - An interrupted transfer starts that file again; the LocalSend protocol has no resume.
 - Only one incoming transfer at a time.
 - A LocalSend receiver that requires a PIN can't receive from FileShare yet; turn the PIN off in its settings.

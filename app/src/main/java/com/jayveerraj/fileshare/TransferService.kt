@@ -40,7 +40,7 @@ class TransferService : Service() {
         super.onCreate()
         FileShare.init(this)
         createChannel()
-        goForeground(notification(null))
+        goForeground(notification(null, null, null))
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         multicastLock = wifi.createMulticastLock("FileShare:discovery").apply {
             setReferenceCounted(false)
@@ -49,7 +49,9 @@ class TransferService : Service() {
         FileShare.start()
 
         scope.launch {
-            combine(FileShare.uiVisible, FileShare.transfer) { visible, transfer -> visible || transfer?.isActive == true }
+            combine(FileShare.uiVisible, FileShare.transfer, FileShare.web, FileShare.hotspot) { visible, transfer, web, hotspot ->
+                visible || transfer?.isActive == true || web != null || hotspot != null
+            }
                 .collectLatest { needed ->
                     if (!needed) {
                         // Grace period, so rotating the screen or a quick app switch doesn't stop the receiver.
@@ -59,16 +61,24 @@ class TransferService : Service() {
                 }
         }
         scope.launch {
-            FileShare.transfer.collect { transfer ->
-                holdLocks(transfer?.isActive == true)
-                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(transfer))
-                delay(1000) // At most one notification update per second.
-            }
+            combine(FileShare.transfer, FileShare.web, FileShare.hotspot) { transfer, web, hotspot -> Triple(transfer, web, hotspot) }
+                .collect { (transfer, web, hotspot) ->
+                    // Browsers may download while the screen is off, so the browser link keeps the locks too.
+                    holdLocks(transfer?.isActive == true || web != null)
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(transfer, web, hotspot))
+                    delay(1000) // At most one notification update per second.
+                }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_CANCEL) FileShare.cancelTransfer()
+        when (intent?.action) {
+            ACTION_CANCEL -> FileShare.cancelTransfer()
+            ACTION_STOP_SHARING -> {
+                FileShare.stopBrowserLink()
+                FileShare.stopHotspot()
+            }
+        }
         return START_NOT_STICKY
     }
 
@@ -117,7 +127,7 @@ class TransferService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
     }
 
-    private fun notification(transfer: Transfer?): Notification {
+    private fun notification(transfer: Transfer?, web: WebStatus?, hotspot: HotspotStatus?): Notification {
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -131,6 +141,21 @@ class TransferService : Service() {
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+        if ((transfer == null || !transfer.isActive) && (web != null || hotspot != null)) {
+            val stop = PendingIntent.getService(
+                this, 2,
+                Intent(this, TransferService::class.java).setAction(ACTION_STOP_SHARING),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val text = listOfNotNull(
+                hotspot?.let { getString(R.string.notification_hotspot, it.ssid) },
+                web?.let { getString(R.string.notification_browser) },
+            ).joinToString(" · ")
+            return builder.setContentTitle(getString(R.string.notification_sharing))
+                .setContentText(text)
+                .addAction(0, getString(R.string.stop_sharing), stop)
+                .build()
+        }
         if (transfer == null || !transfer.isActive) {
             return builder.setContentTitle(getString(R.string.notification_ready))
                 .setContentText(getString(R.string.notification_ready_text))
@@ -164,6 +189,7 @@ class TransferService : Service() {
         private const val CHANNEL_ID = "transfers"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_CANCEL = "com.jayveerraj.fileshare.CANCEL"
+        private const val ACTION_STOP_SHARING = "com.jayveerraj.fileshare.STOP_SHARING"
         private const val STOP_DELAY_MS = 5000L
 
         fun start(context: Context) {

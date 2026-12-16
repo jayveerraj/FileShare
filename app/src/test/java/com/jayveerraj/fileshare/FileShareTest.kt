@@ -1,5 +1,6 @@
 package com.jayveerraj.fileshare
 
+import com.jayveerraj.fileshare.net.ByteRange
 import com.jayveerraj.fileshare.net.ChunkedBody
 import com.jayveerraj.fileshare.net.Device
 import com.jayveerraj.fileshare.net.DeviceInfo
@@ -14,12 +15,16 @@ import com.jayveerraj.fileshare.net.Network
 import com.jayveerraj.fileshare.net.ReceiveListener
 import com.jayveerraj.fileshare.net.ReceivedFile
 import com.jayveerraj.fileshare.net.SendException
+import com.jayveerraj.fileshare.net.SharedFile
+import com.jayveerraj.fileshare.net.WebShare
 import com.jayveerraj.fileshare.net.toHex
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
+import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.URL
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.util.Collections
@@ -245,6 +250,108 @@ class FileShareTest {
             clientFor(Identity.generate()).prepareUpload(device, listOf(FileInfo("1", "b", 1, "x/y")))
         }
         assertEquals(SendException.Reason.BUSY, error.reason)
+    }
+
+    // ---- Browser link ----
+
+    private class MemoryFile(override val id: String, override val name: String, val data: ByteArray) : SharedFile {
+        override val size = data.size.toLong()
+        override val mimeType = "video/mp4"
+        override fun open(offset: Long) = data.inputStream().apply { skip(offset) }
+    }
+
+    private fun startWebShare(files: List<SharedFile>, receiver: Receiver = Receiver()): Int {
+        val identity = Identity.generate()
+        val localSend = LocalSendServer({ DeviceInfo("Phone", identity.fingerprint) }, receiver)
+        val server = HttpServer(null, WebShare("secret", { "My <Phone>" }, { files }, localSend)::handle)
+        servers += server
+        return server.start(listOf(0))
+    }
+
+    private fun get(url: String, configure: HttpURLConnection.() -> Unit = {}): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply(configure)
+
+    @Test
+    fun rangesAreParsedLikeBrowsersSendThem() {
+        assertEquals(ByteRange.Full, ByteRange.parse(null, 100))
+        assertEquals(ByteRange.Part(10, 99), ByteRange.parse("bytes=10-", 100))
+        assertEquals(ByteRange.Part(10, 19), ByteRange.parse("bytes=10-19", 100))
+        assertEquals(ByteRange.Part(90, 99), ByteRange.parse("bytes=-10", 100))
+        assertEquals(ByteRange.Part(0, 99), ByteRange.parse("bytes=0-1000", 100))
+        assertEquals(ByteRange.Unsatisfiable, ByteRange.parse("bytes=100-", 100))
+        assertEquals(ByteRange.Full, ByteRange.parse("bytes=0-1,5-6", 100))
+        assertEquals(ByteRange.Full, ByteRange.parse("items=1-2", 100))
+    }
+
+    @Test
+    fun browserLinkNeedsTheTokenAndEscapesNames() {
+        val port = startWebShare(listOf(MemoryFile("a1", "<b>movie</b>.mp4", ByteArray(10))))
+        assertEquals(403, get("http://127.0.0.1:$port/").responseCode)
+        assertEquals(403, get("http://127.0.0.1:$port/?k=wrong").responseCode)
+        val page = get("http://127.0.0.1:$port/?k=secret").inputStream.use { String(it.readBytes()) }
+        assertTrue("&lt;b&gt;movie&lt;/b&gt;.mp4" in page)
+        assertTrue("<b>movie" !in page)
+        assertTrue("My &lt;Phone&gt;" in page)
+        assertEquals(403, get("http://127.0.0.1:$port/d/a1/x?k=wrong").responseCode)
+    }
+
+    @Test
+    fun browserDownloadsSupportRangesAndHead() {
+        val data = Random(2).nextBytes(100_000)
+        val port = startWebShare(listOf(MemoryFile("a1", "Film é.mp4", data)))
+        val base = "http://127.0.0.1:$port/d/a1/Film?k=secret"
+
+        val full = get(base)
+        assertEquals(200, full.responseCode)
+        assertEquals("bytes", full.getHeaderField("Accept-Ranges"))
+        assertEquals("attachment; filename=\"Film _.mp4\"; filename*=UTF-8''Film%20%C3%A9.mp4", full.getHeaderField("Content-Disposition"))
+        assertContentEquals(data, full.inputStream.use { it.readBytes() })
+
+        val part = get(base) { setRequestProperty("Range", "bytes=1000-1999") }
+        assertEquals(206, part.responseCode)
+        assertEquals("bytes 1000-1999/100000", part.getHeaderField("Content-Range"))
+        assertContentEquals(data.copyOfRange(1000, 2000), part.inputStream.use { it.readBytes() })
+
+        val head = get(base) { requestMethod = "HEAD" }
+        assertEquals(200, head.responseCode)
+        assertEquals(100_000L, head.contentLengthLong)
+
+        assertEquals(416, get(base) { setRequestProperty("Range", "bytes=200000-") }.responseCode)
+    }
+
+    @Test
+    fun browserUploadsGoThroughTheAcceptPrompt() {
+        val receiver = Receiver()
+        val port = startWebShare(emptyList(), receiver)
+        val body = """{"info":{"alias":"Browser (iPhone)","version":"2.1","deviceType":"web","fingerprint":"x1","port":0,"protocol":"http"},
+            "files":{"f0":{"id":"f0","fileName":"photo.jpg","size":5,"fileType":"image/jpeg"}}}""".toByteArray()
+        val prepare = get("http://127.0.0.1:$port/api/localsend/v2/prepare-upload?k=secret") {
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+        }
+        prepare.outputStream.use { it.write(body) }
+        assertEquals(200, prepare.responseCode)
+        val json = org.json.JSONObject(prepare.inputStream.use { String(it.readBytes()) })
+        assertEquals("Browser (iPhone)", receiver.offers.single().sender.info.alias)
+
+        val token = json.getJSONObject("files").getString("f0")
+        val upload = get("http://127.0.0.1:$port/api/localsend/v2/upload?k=secret&sessionId=${json.getString("sessionId")}&fileId=f0&token=$token") {
+            requestMethod = "POST"
+            doOutput = true
+        }
+        upload.outputStream.use { it.write("hello".toByteArray()) }
+        assertEquals(200, upload.responseCode)
+        assertContentEquals("hello".toByteArray(), receiver.saved["photo.jpg"])
+
+        // Other LocalSend routes aren't reachable through the browser link.
+        assertEquals(404, get("http://127.0.0.1:$port/api/localsend/v2/info?k=secret").responseCode)
+    }
+
+    @Test
+    fun wifiQrCodeEscapesSpecialCharacters() {
+        assertEquals("WIFI:T:WPA;S:My\\;Net;P:pa\\:ss\\\\;;", WifiQr.encode("My;Net", "pa:ss\\"))
+        assertEquals("WIFI:T:nopass;S:Open;;", WifiQr.encode("Open", null))
     }
 
     // ---- HTTP details ----

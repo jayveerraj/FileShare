@@ -61,23 +61,30 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.jayveerraj.fileshare.FileShare
 import com.jayveerraj.fileshare.Format
+import com.jayveerraj.fileshare.HotspotStatus
 import com.jayveerraj.fileshare.OutgoingFile
 import com.jayveerraj.fileshare.PendingOffer
 import com.jayveerraj.fileshare.R
 import com.jayveerraj.fileshare.ServerStatus
 import com.jayveerraj.fileshare.Transfer
+import com.jayveerraj.fileshare.WebStatus
+import com.jayveerraj.fileshare.WifiQr
 import com.jayveerraj.fileshare.net.Device
 import com.jayveerraj.fileshare.net.DeviceType
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FileShareApp(onScanQr: () -> Unit, onOpenReceived: () -> Unit) {
+fun FileShareApp(onScanQr: () -> Unit, onOpenReceived: () -> Unit, onStartHotspot: () -> Unit) {
     val devices by FileShare.devices.collectAsStateWithLifecycle()
     val status by FileShare.status.collectAsStateWithLifecycle()
     val transfer by FileShare.transfer.collectAsStateWithLifecycle()
     val offer by FileShare.offer.collectAsStateWithLifecycle()
     val outgoing by FileShare.outgoing.collectAsStateWithLifecycle()
     val alias by FileShare.alias.collectAsStateWithLifecycle()
+    val web by FileShare.web.collectAsStateWithLifecycle()
+    val hotspot by FileShare.hotspot.collectAsStateWithLifecycle()
+    var showWebQr by remember { mutableStateOf(false) }
+    var showHotspotQr by remember { mutableStateOf(false) }
 
     val snackbar = remember { SnackbarHostState() }
     var showQr by remember { mutableStateOf(false) }
@@ -145,6 +152,16 @@ fun FileShareApp(onScanQr: () -> Unit, onOpenReceived: () -> Unit) {
             transfer?.let { current -> item { TransferCard(current, onOpenReceived) } }
             item { FilesSection(outgoing, onChoose = { picker.launch(arrayOf("*/*")) }) }
             item {
+                OtherWays(
+                    web = web,
+                    hotspot = hotspot,
+                    onStartBrowser = { FileShare.startBrowserLink(); showWebQr = true },
+                    onShowBrowser = { showWebQr = true },
+                    onStartHotspot = { onStartHotspot(); showHotspotQr = true },
+                    onShowHotspot = { showHotspotQr = true },
+                )
+            }
+            item {
                 Text(
                     stringResource(R.string.nearby_devices),
                     style = MaterialTheme.typography.titleMedium,
@@ -177,6 +194,8 @@ fun FileShareApp(onScanQr: () -> Unit, onOpenReceived: () -> Unit) {
     if (showQr) {
         QrDialog(status, onScan = { showQr = false; onScanQr() }, onDismiss = { showQr = false })
     }
+    web?.let { current -> if (showWebQr) WebDialog(current, onDismiss = { showWebQr = false }) }
+    hotspot?.let { current -> if (showHotspotQr) HotspotDialog(current, onDismiss = { showHotspotQr = false }) }
     if (renaming) {
         RenameDialog(alias, onDone = { name -> renaming = false; name?.let(FileShare::rename) })
     }
@@ -395,6 +414,89 @@ private fun RenameDialog(current: String, onDone: (String?) -> Unit) {
         },
         confirmButton = { Button(onClick = { onDone(name) }) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = { onDone(null) }) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun OtherWays(
+    web: WebStatus?,
+    hotspot: HotspotStatus?,
+    onStartBrowser: () -> Unit,
+    onShowBrowser: () -> Unit,
+    onStartHotspot: () -> Unit,
+    onShowHotspot: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(stringResource(R.string.other_ways), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            if (web == null) {
+                Text(stringResource(R.string.browser_explain), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = onStartBrowser, modifier = Modifier.padding(top = 4.dp)) { Text(stringResource(R.string.browser_link)) }
+            } else {
+                Text(stringResource(R.string.browser_on), style = MaterialTheme.typography.bodyLarge)
+                Text(web.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (web.servedBytes > 0) {
+                    Text(stringResource(R.string.browser_served, Format.size(web.servedBytes)), style = MaterialTheme.typography.bodySmall)
+                }
+                Row {
+                    TextButton(onClick = onShowBrowser) { Text(stringResource(R.string.show_qr)) }
+                    TextButton(onClick = FileShare::stopBrowserLink) { Text(stringResource(R.string.stop)) }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (hotspot == null) {
+                Text(stringResource(R.string.hotspot_explain), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = onStartHotspot, modifier = Modifier.padding(top = 4.dp)) { Text(stringResource(R.string.start_hotspot)) }
+            } else {
+                Text(stringResource(R.string.hotspot_on, hotspot.ssid), style = MaterialTheme.typography.bodyLarge)
+                Row {
+                    TextButton(onClick = onShowHotspot) { Text(stringResource(R.string.show_qr)) }
+                    TextButton(onClick = FileShare::stopHotspot) { Text(stringResource(R.string.stop)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WebDialog(web: WebStatus, onDismiss: () -> Unit) {
+    val bitmap = remember(web.url) { qrBitmap(web.url) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.browser_link)) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.browser_qr_explain))
+                Spacer(Modifier.height(12.dp))
+                Image(bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.size(220.dp))
+                Spacer(Modifier.height(12.dp))
+                Text(web.url, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
+    )
+}
+
+@Composable
+private fun HotspotDialog(hotspot: HotspotStatus, onDismiss: () -> Unit) {
+    val bitmap = remember(hotspot) { qrBitmap(WifiQr.encode(hotspot.ssid, hotspot.password)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.hotspot_title)) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.hotspot_qr_explain))
+                Spacer(Modifier.height(12.dp))
+                Image(bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.size(220.dp))
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.hotspot_name, hotspot.ssid), style = MaterialTheme.typography.bodyMedium)
+                hotspot.password?.let { Text(stringResource(R.string.hotspot_password, it), style = MaterialTheme.typography.bodyMedium) }
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.hotspot_then), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
     )
 }
 
