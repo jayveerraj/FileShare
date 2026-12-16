@@ -1,17 +1,17 @@
 [versions]
-agp = "8.13.2"
+agp = "9.5.3"
 android-compileSdk = "36"
 android-minSdk = "24"
 android-targetSdk = "36"
-kotlin = "2.2.21"
-compose-bom = "2024.12.01"
+kotlin = "2.5.0"
+compose-bom = "2026.12.00"
 androidx-activityCompose = "1.9.3"
 androidx-core-ktx = "1.13.1"
 androidx-lifecycle = "2.8.7"
-kotlinx-coroutines = "1.9.0"
-zxing-core = "3.5.3"
+kotlinx-coroutines = "1.11.0"
+zxing-core = "3.5.4"
 zxing-android-embedded = "4.3.0"
-json = "20240303"
+json = "20260814"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
