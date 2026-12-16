@@ -22,6 +22,8 @@ jobs:
       run: chmod +x gradlew
     - name: Run unit tests
       run: ./gradlew :app:testReleaseUnitTest
+    - name: Lint
+      run: ./gradlew :app:lintRelease
 
     # Only a signed release build is made: minified, without logging, and never debuggable.
     # The key only exists as GitHub Actions secrets, never in the repository.
@@ -62,6 +64,11 @@ jobs:
       group: publish-latest-build
 
     steps:
+    - name: Clone repository with history
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        path: src
     - name: Download release APK artifact
       uses: actions/download-artifact@v4
       with:
@@ -76,11 +83,20 @@ jobs:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
       run: |
-        NOTES="Signed release APK built from $GITHUB_SHA by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        VERSION="$("$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)aapt2" dump badging FileShare.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
+        # Lists the commits since the APK in the previous latest-build release.
+        PREV="$(git -C src rev-parse -q --verify 'refs/tags/latest-build^{commit}' || true)"
+        if [ -n "$PREV" ] && git -C src merge-base --is-ancestor "$PREV" "$GITHUB_SHA"; then
+          CHANGES="$(git -C src log --no-merges --format='- %s' "$PREV..$GITHUB_SHA")"
+        else
+          CHANGES="$(git -C src log --no-merges --format='- %s' -n 20 "$GITHUB_SHA")"
+        fi
+        TITLE="Version $VERSION"
+        NOTES="$(printf '## Changes\n%s\n\nSigned release APK built from %s by %s/%s/actions/runs/%s' "${CHANGES:-- No changes}" "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"
         if gh release view latest-build > /dev/null 2>&1; then
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest-build" -f sha="$GITHUB_SHA" -F force=true > /dev/null
           gh release upload latest-build FileShare.apk --clobber
-          gh release edit latest-build --title "Latest signed build" --notes "$NOTES" --latest
+          gh release edit latest-build --title "$TITLE" --notes "$NOTES" --latest
         else
-          gh release create latest-build FileShare.apk --target "$GITHUB_SHA" --title "Latest signed build" --notes "$NOTES" --latest
+          gh release create latest-build FileShare.apk --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES" --latest
         fi

@@ -1,0 +1,19 @@
+A simple app to send files between phones and computers on the same Wi-Fi. Any size: a 5 GB movie works the same as a photo.
+
+<b>Features</b>
+<ul>
+<li>Send any files with <b>Share → FileShare</b> from any app, or with <b>Choose files</b> in the app. Then tap a nearby device.</li>
+<li>The other device gets an <b>Accept / Decline</b> prompt with the file names and total size. Received files are saved to <b>Download/FileShare</b>, including folders a sender shares.</li>
+<li>Large files are streamed straight from storage to the network, so memory use stays the same for any file size. On a good 5 GHz Wi-Fi network a 5 GB file takes a few minutes.</li>
+<li>Progress, speed and time left are shown in the app and in the notification. Transfers keep going with the screen off or in another app; the transfer can be cancelled from either side.</li>
+<li>Devices are found automatically. When a network blocks that (common with mesh, guest and some office Wi-Fi), the app also asks every address on the network directly. Tap <b>Search again</b> to repeat.</li>
+<li><b>Pair with QR code</b>: one phone shows a code, the other scans it and connects directly, even when automatic discovery doesn't work.</li>
+<li><b>Browser link</b>, for a phone or computer without any app: it scans a QR code (or types the address) and gets a simple web page to download the chosen files or send files to this phone. Downloads can be resumed by the browser if the Wi-Fi drops; uploads still need <b>Accept</b> on this phone.</li>
+<li><b>Hotspot</b>, for when there is no shared Wi-Fi: this phone makes its own Wi-Fi network and shows a QR code that the iPhone or Android camera joins in one tap. Then use FileShare, LocalSend or the browser link over it.</li>
+<li>Rename this device (the name others see) from the menu.</li>
+</ul>
+
+<b>Works with iPhone, Mac, Windows and Linux</b>
+FileShare speaks the open LocalSend protocol (v2). Install the free LocalSend app on the iPhone, iPad or computer, and the two appear to each other under <b>Nearby devices</b>, in both directions, like AirDrop. If the iPhone doesn't see this phone, enter the address shown in FileShare's QR code screen in LocalSend.
+Without LocalSend, use <b>Browser link</b>: Safari or any browser can download from this phone and send to it.
+Real AirDrop isn't possible: it needs Apple's own Wi-Fi link (AWDL), which Android phones don't have.

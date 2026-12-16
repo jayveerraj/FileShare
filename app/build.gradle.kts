@@ -22,7 +22,7 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         // Each CI build gets a higher number, so a new APK installs as an update over the old one.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "1.0"
+        versionName = "1.0.$versionCode"
     }
     buildFeatures {
         compose = true
