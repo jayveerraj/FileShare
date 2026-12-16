@@ -29,6 +29,7 @@ import com.jayveerraj.fileshare.net.ReceiveListener
 import com.jayveerraj.fileshare.net.ReceivedFile
 import com.jayveerraj.fileshare.net.SendException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,14 +65,22 @@ data class Transfer(
     val isActive: Boolean get() = phase == Phase.WAITING || phase == Phase.TRANSFERRING
 }
 
-data class ServerStatus(val running: Boolean = false, val ips: List<String> = emptyList(), val port: Int = 0, val fingerprint: String = "")
+data class ServerStatus(
+    val running: Boolean = false,
+    val ips: List<String> = emptyList(),
+    val port: Int = 0,
+    val fingerprint: String = "",
+    /** This app's traffic goes through a VPN. Android then drops incoming connections from the Wi-Fi network. */
+    val vpn: Boolean = false,
+)
 
 class PendingOffer(val offer: IncomingOffer, internal val decision: CompletableDeferred<Boolean>)
 
 /** The app's state and logic, shared by the activity and [TransferService]. */
 object FileShare {
     private lateinit var app: Context
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // A failure in background work must never crash the app.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> })
 
     val devices = MutableStateFlow<List<Device>>(emptyList())
     val status = MutableStateFlow(ServerStatus())
@@ -90,7 +99,7 @@ object FileShare {
     private var localSend: LocalSendServer? = null
     private var discovery: Discovery? = null
     private var store: DownloadStore? = null
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val networkCallbacks = ArrayList<ConnectivityManager.NetworkCallback>()
     private var startJob: Job? = null
 
     private var sendJob: Job? = null
@@ -121,7 +130,7 @@ object FileShare {
                 val http = HttpServer(id.sslContext, lsServer::handle)
                 val port = http.start(listOf(LocalSend.PORT) + (LocalSend.PORT + 1..LocalSend.PORT + 10) + 0)
                 server = http
-                status.value = ServerStatus(true, Network.localAddresses().map { it.ip }, port, id.fingerprint)
+                status.value = ServerStatus(true, Network.localAddresses().map { it.ip }, port, id.fingerprint, vpnActive())
                 discovery = Discovery(::selfInfo, lsClient, ::addDevice).also {
                     it.start()
                     it.announce()
@@ -139,8 +148,8 @@ object FileShare {
     fun stop() {
         startJob?.cancel()
         startJob = null
-        networkCallback?.let { runCatching { connectivity().unregisterNetworkCallback(it) } }
-        networkCallback = null
+        networkCallbacks.forEach { runCatching { connectivity().unregisterNetworkCallback(it) } }
+        networkCallbacks.clear()
         discovery?.shutdown()
         discovery = null
         server?.stop()
@@ -257,7 +266,7 @@ object FileShare {
                     prepared?.let { lsClient.cancel(device, it.sessionId) }
                     finish(Transfer.Phase.CANCELLED)
                 } else {
-                    finish(Transfer.Phase.FAILED, app.getString(R.string.error_connection))
+                    finish(Transfer.Phase.FAILED, app.getString(R.string.error_connection) + detail(e))
                 }
             } finally {
                 handles.forEach { runCatching { it?.close() } }
@@ -277,7 +286,14 @@ object FileShare {
         SendException.Reason.PIN_REQUIRED -> app.getString(R.string.error_pin)
         SendException.Reason.IDENTITY_MISMATCH -> app.getString(R.string.error_identity)
         SendException.Reason.CANCELLED -> e.message?.takeIf { it != e.reason.name }
-        SendException.Reason.FAILED -> app.getString(R.string.error_connection)
+        SendException.Reason.FAILED -> app.getString(R.string.error_connection) + detail(e)
+    }
+
+    /** The technical cause, in brackets, to help find out why a transfer failed. */
+    private fun detail(e: Exception): String {
+        val cause = generateSequence<Throwable>(e) { it.cause }.last()
+        val text = cause.message?.takeIf { it.isNotBlank() && it != SendException.Reason.FAILED.name } ?: cause.javaClass.simpleName
+        return " ($text)"
     }
 
     private fun describe(uri: Uri): OutgoingFile? = runCatching {
@@ -350,7 +366,7 @@ object FileShare {
             when {
                 receiveCancelledHere -> finish(Transfer.Phase.CANCELLED)
                 cancelledBySender -> finish(Transfer.Phase.CANCELLED, app.getString(R.string.cancelled_by_sender))
-                receiveFailures > 0 -> finish(Transfer.Phase.FAILED, app.getString(R.string.error_some_failed, receiveFailures))
+                receiveFailures > 0 -> finish(Transfer.Phase.FAILED, app.resources.getQuantityString(R.plurals.error_some_failed, receiveFailures, receiveFailures))
                 else -> finish(Transfer.Phase.DONE)
             }
         }
@@ -418,7 +434,16 @@ object FileShare {
             .build()
         runCatching {
             connectivity().registerNetworkCallback(request, callback)
-            networkCallback = callback
+            networkCallbacks += callback
+        }
+        // The default network changes when a VPN starts, stops or excludes this app.
+        val defaultCallback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: AndroidNetwork) = networkChanged()
+            override fun onCapabilitiesChanged(network: AndroidNetwork, capabilities: NetworkCapabilities) = networkChanged()
+        }
+        runCatching {
+            connectivity().registerDefaultNetworkCallback(defaultCallback)
+            networkCallbacks += defaultCallback
         }
     }
 
@@ -437,9 +462,20 @@ object FileShare {
         }
     }
 
-    private fun updateAddresses() {
-        status.update { if (it.running) it.copy(ips = Network.localAddresses().map { a -> a.ip }) else it }
+    /** Called when the screen is shown, as the network may have changed meanwhile. */
+    fun recheckNetwork() {
+        scope.launch { updateAddresses() }
     }
+
+    private fun updateAddresses() {
+        val vpn = vpnActive()
+        status.update { if (it.running) it.copy(ips = Network.localAddresses().map { a -> a.ip }, vpn = vpn) else it }
+    }
+
+    private fun vpnActive(): Boolean = runCatching {
+        val cm = connectivity()
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }.getOrDefault(false)
 
     // ---- Helpers ----
 

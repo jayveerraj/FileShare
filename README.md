@@ -39,6 +39,8 @@ Permissions: network access, Wi-Fi state and multicast (to find devices), notifi
 - A LocalSend receiver that requires a PIN can't receive from FileShare yet; turn the PIN off in its settings.
 - Sending a folder from the app isn't possible yet; folders sent from LocalSend are received with their structure.
 - Some Wi-Fi networks isolate devices from each other (guest networks, "AP isolation"). Then nothing can connect; use a phone's hotspot instead.
+- While a VPN covers FileShare, Android blocks incoming connections from the Wi-Fi network, so other devices can't send to this phone (and can't find it by scanning). The app shows a warning; exclude FileShare in the VPN app (in PrivacyShield or Rethink: **Apps → FileShare → Exclude**).
+- On a computer, the firewall must let LocalSend receive connections. Windows asks the first time LocalSend starts; on a network marked "Public", allow it there too.
 
 ## Download / build
 

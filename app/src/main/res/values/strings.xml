@@ -10,9 +10,13 @@
     <string name="starting">Starting…</string>
     <string name="no_wifi">Not connected to Wi-Fi. Connect both devices to the same Wi-Fi network.</string>
     <string name="visible_at">Visible to nearby devices at %1$s</string>
+    <string name="vpn_warning">A VPN is on. While it covers FileShare, Android blocks other devices from connecting to this phone. In the VPN app, exclude FileShare (in PrivacyShield or Rethink: Apps → FileShare → Exclude).</string>
     <string name="files_to_send">Files to send</string>
     <string name="no_files">No files chosen</string>
-    <string name="files_summary">%1$d files · %2$s</string>
+    <plurals name="files_summary">
+        <item quantity="one">%1$d file · %2$s</item>
+        <item quantity="other">%1$d files · %2$s</item>
+    </plurals>
     <string name="choose_files">Choose files</string>
     <string name="add_files">Add</string>
     <string name="more_files">and %1$d more</string>
@@ -28,8 +32,14 @@
     <string name="bytes_of">%1$s of %2$s</string>
     <string name="time_left">%1$s left</string>
     <string name="file_n_of">file %1$d of %2$d</string>
-    <string name="sent_files">Sent %1$d file(s).</string>
-    <string name="saved_files">Saved %1$d file(s) to Download/FileShare.</string>
+    <plurals name="sent_files">
+        <item quantity="one">Sent %1$d file.</item>
+        <item quantity="other">Sent %1$d files.</item>
+    </plurals>
+    <plurals name="saved_files">
+        <item quantity="one">Saved %1$d file to Download/FileShare.</item>
+        <item quantity="other">Saved %1$d files to Download/FileShare.</item>
+    </plurals>
     <string name="declined_by">%1$s declined.</string>
     <string name="cancelled">Cancelled.</string>
     <string name="cancelled_by_sender">The sender cancelled.</string>
@@ -40,7 +50,10 @@
     <string name="accept">Accept</string>
     <string name="decline">Decline</string>
     <string name="incoming_title">%1$s wants to share</string>
-    <string name="incoming_text">%1$d file(s), %2$s in total.</string>
+    <plurals name="incoming_text">
+        <item quantity="one">%1$d file, %2$s.</item>
+        <item quantity="other">%1$d files, %2$s in total.</item>
+    </plurals>
     <string name="pair_with_qr">Pair with QR code</string>
     <string name="qr_explain">On the other phone, open FileShare, tap the QR code button and then Scan QR code.</string>
     <string name="qr_localsend">iPhone or computer: open LocalSend. This phone appears under Nearby devices; if not, enter the address %1$s there.</string>
@@ -59,6 +72,9 @@
     <string name="error_pin">The other device asks for a PIN. Turn off the PIN in its LocalSend settings.</string>
     <string name="error_identity">The device at this address isn\'t the one that was found before. Search again.</string>
     <string name="error_connection">The connection was lost. Check that both devices are on the same Wi-Fi and try again.</string>
-    <string name="error_some_failed">%1$d file(s) couldn\'t be received.</string>
+    <plurals name="error_some_failed">
+        <item quantity="one">%1$d file couldn\'t be received.</item>
+        <item quantity="other">%1$d files couldn\'t be received.</item>
+    </plurals>
     <string name="error_no_space">%1$s wanted to send %2$s, but only %3$s is free on this phone.</string>
 </resources>

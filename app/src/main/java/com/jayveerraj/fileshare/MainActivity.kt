@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         FileShare.uiVisible.value = true
         TransferService.start(this)
+        FileShare.recheckNetwork()
     }
 
     override fun onStop() {

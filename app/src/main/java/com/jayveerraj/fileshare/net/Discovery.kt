@@ -64,10 +64,14 @@ class Discovery(
     /** Tells everyone on the network that this device is here; they answer with `register`. */
     fun announce() {
         val data = self().toJson(announce = true).toString().toByteArray(Charsets.UTF_8)
-        workers.execute {
-            for (delay in listOf(0L, 500L, 2000L)) {
-                Thread.sleep(delay)
-                send(data)
+        submit {
+            try {
+                for (delay in listOf(0L, 500L, 2000L)) {
+                    Thread.sleep(delay)
+                    send(data)
+                }
+            } catch (e: InterruptedException) {
+                // Discovery was shut down.
             }
         }
     }
@@ -76,7 +80,7 @@ class Discovery(
     fun scan() {
         for (address in Network.localAddresses()) {
             for (host in Network.subnetHosts(address)) {
-                workers.execute {
+                submit {
                     runCatching { client.register(host, LocalSend.PORT, https = true, expectedFingerprint = null, timeoutMs = 1500) }
                         .onSuccess(::found)
                 }
@@ -106,7 +110,7 @@ class Discovery(
             val device = Device(ip, info)
             found(device)
             if (json.optBoolean("announce", false)) {
-                workers.execute { answer(device) }
+                submit { answer(device) }
             }
         }
     }
@@ -125,6 +129,15 @@ class Discovery(
     private fun found(device: Device) {
         if (device.info.fingerprint.equals(self().fingerprint, ignoreCase = true)) return
         onFound(device)
+    }
+
+    /** Work submitted after [shutdown] is dropped. */
+    private fun submit(task: () -> Unit) {
+        try {
+            workers.execute(task)
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            // Shut down.
+        }
     }
 
     private fun send(data: ByteArray) {

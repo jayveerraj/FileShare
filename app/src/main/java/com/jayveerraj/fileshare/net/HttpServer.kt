@@ -199,8 +199,8 @@ class HttpServer(
                 write(output, response, keepAlive)
                 if (!keepAlive) return
             }
-        } catch (e: IOException) {
-            // Connection dropped or timed out.
+        } catch (e: Exception) {
+            // Connection dropped, timed out or sent something malformed.
         } finally {
             openSockets.remove(socket)
             runCatching { socket.close() }

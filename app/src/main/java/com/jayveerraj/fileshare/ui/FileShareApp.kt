@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -193,6 +194,10 @@ private fun ThisDevice(alias: String, status: ServerStatus) {
                 else -> stringResource(R.string.visible_at, status.ips.first())
             }
             Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (status.running && status.vpn) {
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.vpn_warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }
@@ -205,7 +210,7 @@ private fun FilesSection(files: List<OutgoingFile>, onChoose: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.files_to_send), style = MaterialTheme.typography.titleMedium)
                     val summary = if (files.isEmpty()) stringResource(R.string.no_files)
-                    else stringResource(R.string.files_summary, files.size, Format.size(files.sumOf { it.size }))
+                    else pluralStringResource(R.plurals.files_summary, files.size, files.size, Format.size(files.sumOf { it.size }))
                     Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Button(onClick = onChoose) { Text(stringResource(if (files.isEmpty()) R.string.choose_files else R.string.add_files)) }
@@ -292,8 +297,8 @@ private fun TransferCard(transfer: Transfer, onOpenReceived: () -> Unit) {
                     Text(progressText(transfer), style = MaterialTheme.typography.bodySmall)
                 }
                 Transfer.Phase.DONE -> Text(
-                    if (transfer.sending) stringResource(R.string.sent_files, transfer.fileCount)
-                    else stringResource(R.string.saved_files, transfer.fileCount),
+                    if (transfer.sending) pluralStringResource(R.plurals.sent_files, transfer.fileCount, transfer.fileCount)
+                    else pluralStringResource(R.plurals.saved_files, transfer.fileCount, transfer.fileCount),
                 )
                 Transfer.Phase.DECLINED -> Text(stringResource(R.string.declined_by, transfer.peer))
                 Transfer.Phase.CANCELLED -> Text(transfer.error ?: stringResource(R.string.cancelled))
@@ -335,7 +340,7 @@ private fun OfferDialog(pending: PendingOffer) {
         title = { Text(stringResource(R.string.incoming_title, offer.sender.info.alias)) },
         text = {
             Column {
-                Text(stringResource(R.string.incoming_text, offer.files.size, Format.size(offer.totalSize)))
+                Text(pluralStringResource(R.plurals.incoming_text, offer.files.size, offer.files.size, Format.size(offer.totalSize)))
                 Spacer(Modifier.height(8.dp))
                 offer.files.take(MAX_LISTED).forEach {
                     Text("${it.fileName} · ${Format.size(it.size)}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
