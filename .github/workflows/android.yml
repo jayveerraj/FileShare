@@ -3,6 +3,7 @@ name: Android Build
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -34,6 +35,11 @@ jobs:
         FILESHARE_KEY_ALIAS: ${{ secrets.FILESHARE_KEY_ALIAS }}
       run: |
         if [ -z "$FILESHARE_KEYSTORE_BASE64" ] || [ -z "$FILESHARE_KEYSTORE_PASSWORD" ] || [ -z "$FILESHARE_KEY_ALIAS" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            # Pull requests (for example from Dependabot) can't read the secrets, so they only check an unsigned build.
+            ./gradlew :app:assembleRelease
+            exit 0
+          fi
           echo "::error::The FILESHARE_* signing secrets are missing, so no APK is built."
           exit 1
         fi
@@ -42,10 +48,12 @@ jobs:
         echo "$FILESHARE_KEYSTORE_BASE64" | base64 --decode > "$FILESHARE_KEYSTORE_FILE"
         ./gradlew :app:assembleRelease
     - name: Check APK signature
+      if: github.event_name != 'pull_request'
       run: |
         APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
         "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
     - name: Upload release APK artifact
+      if: github.event_name != 'pull_request'
       uses: actions/upload-artifact@v4
       with:
         name: FileShare-release
